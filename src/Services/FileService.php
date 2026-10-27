@@ -634,6 +634,62 @@ final class FileService
     }
 
     /**
+     * Rebuild the vendor folder as a production build (no dev dependencies)
+     *
+     * @return void
+     * @throws UpdateGeneratorException
+     */
+    public function installProductionVendor(): void
+    {
+        $projectRoot = base_path();
+        $command = 'composer install --no-dev --optimize-autoloader --classmap-authoritative --no-interaction --no-scripts --no-progress';
+
+        if (!File::exists($projectRoot . '/composer.json')) {
+            throw new UpdateGeneratorException("composer.json not found in project root: {$projectRoot}");
+        }
+
+        $descriptors = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['redirect', 1],
+        ];
+
+        $process = proc_open($command, $descriptors, $pipes, $projectRoot);
+
+        if (!is_resource($process)) {
+            throw new UpdateGeneratorException("Failed to start Composer. Ensure 'composer' is installed and available in your PATH.");
+        }
+
+        fclose($pipes[0]);
+        $output = trim((string) stream_get_contents($pipes[1]));
+        fclose($pipes[1]);
+
+        $returnCode = proc_close($process);
+
+        if ($returnCode !== 0) {
+            if (config('update-generator.enable_logging', true)) {
+                Log::error('Composer production install failed', [
+                    'command' => $command,
+                    'working_directory' => $projectRoot,
+                    'return_code' => $returnCode,
+                    'output' => $output
+                ]);
+            }
+
+            throw new UpdateGeneratorException(
+                "Composer production install failed (exit code {$returnCode}) in {$projectRoot}. Command: {$command}" . PHP_EOL . $output
+            );
+        }
+
+        if (config('update-generator.enable_logging', true)) {
+            Log::info('Production vendor folder installed', [
+                'command' => $command,
+                'working_directory' => $projectRoot
+            ]);
+        }
+    }
+
+    /**
      * Clean up temporary files
      *
      * @param array<string> $filePaths

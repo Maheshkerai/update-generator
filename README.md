@@ -479,6 +479,14 @@ This package is open-sourced software licensed under the [MIT license](LICENSE).
 📬 For questions, feedback, or support:  
 - ✉️ Email: [wrteam.mahesh@gmail.com](mailto:wrteam.mahesh@gmail.com)  
 
+### ☕ Support this project
+
+If Update Generator saves you time, consider buying me a coffee — it helps keep the project maintained and improving.
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/maheshkerai)
+
+👉 [https://buymeacoffee.com/maheshkerai](https://buymeacoffee.com/maheshkerai)
+
 ---  
 ✨ Made with ❤️, ☕, and a lot of Laravel magic by **Mahesh Kerai.**  
 

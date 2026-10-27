@@ -294,5 +294,28 @@ final class GenerateUpdateCommand extends Command
 
         $this->newLine();
         $this->info('📁 Files saved to: ' . dirname($generatedFiles[0]));
+
+        $this->displaySupportFooter();
+    }
+
+    /**
+     * Display Buy Me a Coffee support footer (final output line)
+     */
+    private function displaySupportFooter(): void
+    {
+        $this->newLine();
+
+        $this->line('  Enjoying Update Generator? Support this project:');
+
+        $this->line('');
+
+        // Yellow highlighted button-style link
+        $this->line(
+            '  <bg=yellow;fg=black;options=bold> ☕ Buy Me a Coffee </> ' .
+                '<fg=yellow;options=bold>→</> ' .
+                '<fg=bright-blue;options=underscore>https://buymeacoffee.com/maheshkerai</>'
+        );
+
+        $this->newLine();
     }
 }

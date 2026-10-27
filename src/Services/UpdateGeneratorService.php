@@ -74,6 +74,9 @@ final class UpdateGeneratorService
     {
         $this->validateVersions($currentVersion, $updateVersion);
 
+        // Build production vendor folder (runs before cache clear so bootstrap/cache is rebuilt against it)
+        $this->fileService->installProductionVendor();
+
         // Clear all cache before generating update package
         if (config('update-generator.clear_cache_before_generation', true)) {
             $this->fileService->clearCache();
@@ -142,6 +145,9 @@ final class UpdateGeneratorService
     public function generateNewInstallation(string $version): array
     {
         $this->validateVersion($version);
+
+        // Build production vendor folder (runs before cache clear so bootstrap/cache is rebuilt against it)
+        $this->fileService->installProductionVendor();
 
         // Clear all cache before generating new installation package
         if (config('update-generator.clear_cache_before_generation', true)) {
