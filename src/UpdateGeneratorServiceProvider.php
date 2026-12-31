@@ -7,6 +7,7 @@ namespace Mahesh\UpdateGenerator;
 use Illuminate\Support\ServiceProvider;
 use Mahesh\UpdateGenerator\Commands\GenerateUpdateCommand;
 use Mahesh\UpdateGenerator\Services\FileService;
+use Mahesh\UpdateGenerator\Services\GenerationStateService;
 use Mahesh\UpdateGenerator\Services\GitService;
 use Mahesh\UpdateGenerator\Services\UpdateGeneratorService;
 
@@ -32,6 +33,7 @@ final class UpdateGeneratorServiceProvider extends ServiceProvider
         // Register services
         $this->app->singleton(GitService::class);
         $this->app->singleton(FileService::class);
+        $this->app->singleton(GenerationStateService::class);
         $this->app->singleton(UpdateGeneratorService::class, function ($app) {
             return new UpdateGeneratorService(
                 $app->make(GitService::class),

@@ -6,7 +6,10 @@ return [
     | Exclude paths for update packages
     |--------------------------------------------------------------------------
     |
-    | These paths will be excluded when generating update packages
+    | These paths will be excluded when generating update packages.
+    |
+    | The generation state file and the output directory are ALSO excluded in
+    | code, so a published config that predates them stays safe.
     |
     */
     'exclude_update' => [
@@ -28,6 +31,7 @@ return [
         '.env.example',
         'README.md',
         'CHANGELOG.md',
+        '.update-generator.json',
     ],
 
     /*
@@ -53,6 +57,10 @@ return [
     | These paths will be excluded when generating new installation packages
     | Note: .env file is included for fresh installations as it's required
     |
+    | 'storage/app/update_files' (the output directory) keeps previously
+    | generated ZIPs out of new installation packages. If you change
+    | 'output_directory' the new location is excluded automatically as well.
+    |
     */
     'exclude_new' => [
         'storage/app/public/*',
@@ -68,6 +76,8 @@ return [
         'public/uploads',
         '.vscode',
         'storage/installed',
+        'storage/app/update_files',
+        '.update-generator.json',
     ],
 
     /*
@@ -79,6 +89,31 @@ return [
     |
     */
     'output_directory' => 'storage/app/update_files',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Generation state file
+    |--------------------------------------------------------------------------
+    |
+    | Small JSON file (relative to the project root) that remembers the version
+    | and ending commit of the last successful generation, so the next run can
+    | pre-fill start commit, end commit and versions. Commit it to Git so the
+    | whole team shares it. It is never included in any generated package.
+    |
+    */
+    'state_file' => '.update-generator.json',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Composer command
+    |--------------------------------------------------------------------------
+    |
+    | Command used for the production vendor build before packaging and for the
+    | final `composer install` that restores your development dependencies.
+    | Use e.g. 'php /usr/local/bin/composer.phar' if `composer` is not in PATH.
+    |
+    */
+    'composer_command' => 'composer',
 
     /*
     |--------------------------------------------------------------------------

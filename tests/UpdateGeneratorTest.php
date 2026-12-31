@@ -10,7 +10,6 @@ use Mahesh\UpdateGenerator\Helpers\UpdateHelper;
 use Mahesh\UpdateGenerator\Services\FileService;
 use Mahesh\UpdateGenerator\Services\GitService;
 use Mahesh\UpdateGenerator\Services\UpdateGeneratorService;
-use PHPUnit\Framework\TestCase;
 
 class UpdateGeneratorTest extends TestCase
 {

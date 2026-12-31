@@ -6,6 +6,7 @@ namespace Mahesh\UpdateGenerator\Services;
 
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
+use Mahesh\UpdateGenerator\Exceptions\DependencyRestoreException;
 use Mahesh\UpdateGenerator\Exceptions\UpdateGeneratorException;
 use ZipArchive;
 
@@ -24,6 +25,14 @@ final class FileService
     {
         $copiedCount = 0;
         $basePath = base_path();
+
+        // The state file and the output directory can never be part of a package,
+        // even if a published config no longer lists them.
+        $alwaysExcluded = $this->getAlwaysExcludedPaths();
+        $excludePaths = array_merge($excludePaths, $alwaysExcluded);
+
+        // The same path must never be copied (and counted) twice
+        $files = array_values(array_unique($files));
 
         // Get additional files to include
         $additionalFiles = config('update-generator.add_update_file', []);
@@ -51,7 +60,7 @@ final class FileService
 
         // Then, copy additional files that should be included
         foreach ($additionalFiles as $additionalFile) {
-            if (empty($additionalFile)) {
+            if (empty($additionalFile) || $this->shouldSkipFile($additionalFile, $alwaysExcluded)) {
                 continue;
             }
 
@@ -106,6 +115,9 @@ final class FileService
         }
 
         $copiedCount = 0;
+
+        // The state file and the output directory (old ZIPs!) never belong in a fresh install
+        $excludePaths = array_merge($excludePaths, $this->getAlwaysExcludedPaths());
 
         // Use a different approach for new installation - copy specific directories and files
         $this->copyInstallationFiles($sourcePath, $destinationPath, $excludePaths, $copiedCount);
@@ -634,7 +646,10 @@ final class FileService
     }
 
     /**
-     * Rebuild the vendor folder as a production build (no dev dependencies)
+     * Rebuild the vendor folder as a production build (no dev dependencies).
+     *
+     * This DESTROYS the developer's dev dependencies; callers must pair it with
+     * restoreDevelopmentVendor() (UpdateGeneratorService does this).
      *
      * @return void
      * @throws UpdateGeneratorException
@@ -642,29 +657,17 @@ final class FileService
     public function installProductionVendor(): void
     {
         $projectRoot = base_path();
-        $command = 'composer install --no-dev --optimize-autoloader --classmap-authoritative --no-interaction --no-scripts --no-progress';
+        $command = $this->getComposerCommand() . ' install --no-dev --optimize-autoloader --classmap-authoritative --no-interaction --no-scripts --no-progress';
 
         if (!File::exists($projectRoot . '/composer.json')) {
             throw new UpdateGeneratorException("composer.json not found in project root: {$projectRoot}");
         }
 
-        $descriptors = [
-            0 => ['pipe', 'r'],
-            1 => ['pipe', 'w'],
-            2 => ['redirect', 1],
-        ];
+        [$returnCode, $output] = $this->runComposer($command, $projectRoot);
 
-        $process = proc_open($command, $descriptors, $pipes, $projectRoot);
-
-        if (!is_resource($process)) {
+        if ($returnCode === null) {
             throw new UpdateGeneratorException("Failed to start Composer. Ensure 'composer' is installed and available in your PATH.");
         }
-
-        fclose($pipes[0]);
-        $output = trim((string) stream_get_contents($pipes[1]));
-        fclose($pipes[1]);
-
-        $returnCode = proc_close($process);
 
         if ($returnCode !== 0) {
             if (config('update-generator.enable_logging', true)) {
@@ -690,7 +693,106 @@ final class FileService
     }
 
     /**
+     * Put the developer's full dependency set back (`composer install`).
+     *
+     * The command, its exit status and its complete output are always logged.
+     *
+     * @return void
+     * @throws DependencyRestoreException
+     */
+    public function restoreDevelopmentVendor(): void
+    {
+        $projectRoot = base_path();
+        $command = $this->getComposerCommand() . ' install --no-interaction --no-progress';
+
+        if (!File::exists($projectRoot . '/composer.json')) {
+            throw new DependencyRestoreException(
+                "Cannot restore Composer dependencies: composer.json not found in project root: {$projectRoot}",
+                $command
+            );
+        }
+
+        [$returnCode, $output] = $this->runComposer($command, $projectRoot);
+
+        $logContext = [
+            'command' => $command,
+            'working_directory' => $projectRoot,
+            'return_code' => $returnCode,
+            'output' => $output
+        ];
+
+        if ($returnCode === null) {
+            if (config('update-generator.enable_logging', true)) {
+                Log::error('Composer dependency restore could not be started', $logContext);
+            }
+
+            throw new DependencyRestoreException(
+                "Failed to start Composer to restore dependencies. Run 'composer install' manually in {$projectRoot}.",
+                $command,
+                null,
+                $output
+            );
+        }
+
+        if ($returnCode !== 0) {
+            if (config('update-generator.enable_logging', true)) {
+                Log::error('Composer dependency restore failed', $logContext);
+            }
+
+            throw new DependencyRestoreException(
+                "Composer dependency restore failed (exit code {$returnCode}) in {$projectRoot}. Run 'composer install' manually. Command: {$command}" . PHP_EOL . $output,
+                $command,
+                $returnCode,
+                $output
+            );
+        }
+
+        if (config('update-generator.enable_logging', true)) {
+            Log::info('Composer dependencies restored', $logContext);
+        }
+    }
+
+    /**
+     * Composer executable (or command prefix) used for every Composer call.
+     */
+    private function getComposerCommand(): string
+    {
+        $command = trim((string) config('update-generator.composer_command', 'composer'));
+
+        return $command !== '' ? $command : 'composer';
+    }
+
+    /**
+     * Run a Composer command and capture stdout+stderr.
+     *
+     * @return array{0: int|null, 1: string} exit code (null if the process could not be started) and output
+     */
+    private function runComposer(string $command, string $workingDirectory): array
+    {
+        $descriptors = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['redirect', 1],
+        ];
+
+        $process = proc_open($command, $descriptors, $pipes, $workingDirectory);
+
+        if (!is_resource($process)) {
+            return [null, ''];
+        }
+
+        fclose($pipes[0]);
+        $output = trim((string) stream_get_contents($pipes[1]));
+        fclose($pipes[1]);
+
+        return [proc_close($process), $output];
+    }
+
+    /**
      * Clean up temporary files
+     *
+     * Never throws: cleanup runs while another exception may be in flight and
+     * must not replace it.
      *
      * @param array<string> $filePaths
      * @return void
@@ -698,11 +800,18 @@ final class FileService
     public function cleanup(array $filePaths): void
     {
         foreach ($filePaths as $filePath) {
-            if (File::exists($filePath)) {
+            try {
                 if (File::isDirectory($filePath)) {
                     File::deleteDirectory($filePath);
-                } else {
+                } elseif (File::exists($filePath)) {
                     File::delete($filePath);
+                }
+            } catch (\Throwable $e) {
+                if (config('update-generator.enable_logging', true)) {
+                    Log::warning('Failed to clean up temporary path', [
+                        'path' => $filePath,
+                        'error' => $e->getMessage()
+                    ]);
                 }
             }
         }
@@ -712,6 +821,60 @@ final class FileService
                 'cleaned_files' => $filePaths
             ]);
         }
+    }
+
+    /**
+     * Paths (relative to the project root) that must never end up in a package,
+     * regardless of what the (possibly published and outdated) config says:
+     *
+     *  - the generation state file (developer-side release bookkeeping)
+     *  - the output directory, otherwise earlier ZIPs are zipped into new ones
+     *
+     * @return array<string>
+     */
+    public function getAlwaysExcludedPaths(): array
+    {
+        $paths = [$this->normalizeRelativePath((string) config('update-generator.state_file', '.update-generator.json'))];
+
+        $outputDirectory = $this->getRelativeOutputDirectory();
+        if ($outputDirectory !== null) {
+            $paths[] = $outputDirectory;
+        }
+
+        return array_values(array_unique(array_filter($paths, fn (string $path) => $path !== '')));
+    }
+
+    /**
+     * Output directory relative to the project root, or null when it lives outside the project.
+     */
+    private function getRelativeOutputDirectory(): ?string
+    {
+        $outputDirectory = (string) config('update-generator.output_directory', 'storage/app/update_files');
+        $isAbsolute = str_starts_with($outputDirectory, '/') || preg_match('#^[A-Za-z]:[\\\\/]#', $outputDirectory) === 1;
+
+        if (!$isAbsolute) {
+            return $this->normalizeRelativePath($outputDirectory);
+        }
+
+        $basePath = rtrim(str_replace('\\', '/', (string) (realpath(base_path()) ?: base_path())), '/');
+        $absolute = rtrim(str_replace('\\', '/', (string) (realpath($outputDirectory) ?: $outputDirectory)), '/');
+
+        if (str_starts_with($absolute, $basePath . '/')) {
+            return $this->normalizeRelativePath(substr($absolute, strlen($basePath) + 1));
+        }
+
+        return null;
+    }
+
+    private function normalizeRelativePath(string $path): string
+    {
+        $path = str_replace('\\', '/', $path);
+
+        while (str_starts_with($path, './')) {
+            $path = substr($path, 2);
+        }
+
+        return trim($path, '/');
     }
 
     /**
